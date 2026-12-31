@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#14171c">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>Workout Journal</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav>
+  <button type="button" data-view="log">Workout</button>
+  <button type="button" data-view="history">History</button>
+  <button type="button" data-view="settings">Settings</button>
+</nav>
+<button type="button" id="sync" class="sync"></button>
+<main id="main"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>This page needs JavaScript.</noscript>
+<script src="plan.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
