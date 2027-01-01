@@ -1,4 +1,5 @@
-// The two workout plans. To change a workout, edit this file, then bump VERSION in sw.js.
+// The workout plans. Each one belongs to a person (p1 or p2); names are typed in the journal, never here.
+// To change a workout, edit this file, then bump VERSION in sw.js.
 // Lift ids are what link a lift to its last weight, so the same lift keeps one id everywhere.
 (() => {
   const pic = (...names) => names.map((n) => `img/${n}${n === 'hs-a' ? '.svg' : '.webp'}`);
@@ -28,6 +29,24 @@
     'pull-apart': ['Band pull-aparts + external rotations', SE('fp'), 'Light band, controlled tempo.'],
     'carry': ['Farmer’s carry (DB or KB)', SE('c'), 'Heavy-ish, tall posture, tight grip.'],
   };
+  Object.assign(L, {
+    'leg-press': ['Leg press (machine)', SE('w-lp'), 'Controlled tempo. Stop just short of locking the knees at the top.'],
+    'chest-press': ['Seated chest press (machine), or supported floor press', SE('w-cp'), 'Stop short of locking the elbows at the top of the press.'],
+    'glute-bridge': ['Glute bridge, floor', SE('w-gb'), 'Bodyweight first, then a light dumbbell across the hips.'],
+    'cable-row': ['Seated cable row, or seated band row', SE('w-cr'), 'Squeeze the shoulder blades together at the end of the pull. Don’t yank.'],
+    'dead-bug': ['Dead bug, floor', SE('w-db'), 'Slow and controlled. Low back stays flat against the floor the whole time.'],
+    'hip-hinge': ['Hip hinge to a bench tap', SE('w-hh'), 'Bodyweight first, then light dumbbells. Soft knees the whole way. Tap a bench behind you as the depth cue.'],
+    'lat-pulldown': ['Lat pulldown (machine)', SE('w-pd'), 'Pull to the collarbone, not behind the neck. Control the weight back up.'],
+    'step-up': ['Supported step-up, low box', SE('w-su'), 'Start this from week 3. Hand on a rail or machine frame, low box, slow and controlled.'],
+    'seated-press': ['Seated shoulder press (machine or light dumbbells)', SE('w-sp'), 'Stop short of locking the elbows at the top.'],
+    'bird-dog': ['Bird dog, floor', SE('w-bd'), 'Hips stay level. Move slowly enough that they don’t rock.'],
+    'goblet-squat': ['Goblet squat, box-assisted', SE('w-gs'), 'Light dumbbell at the chest, box behind you as the depth cue. Knees track over toes, never locked at the top.'],
+    'supported-row': ['Chest-supported row, incline bench', SE('w-sr'), 'Lie face-down on the bench and let it hold you up.'],
+    'hip-thrust': ['Hip thrust, back on a bench', SE('w-ht'), 'Bodyweight first, then a light dumbbell. Upper back stays on the bench the whole set.'],
+    'incline-push-up': ['Incline push-up, hands on a bench', SE('w-ip'), 'Steeper is easier. Pick an angle where the last couple of reps feel like real effort. Don’t lock the elbows hard.'],
+    'suitcase-carry': ['Suitcase carry, one dumbbell', pic('w-sc'), 'Start this from week 3. Short distance, tall posture, steady breathing. Not a grind to failure.'],
+    'plank': ['Plank, knees down as needed', pic('w-pl'), 'Short holds done well beat long holds with a sagging low back.'],
+  });
   // lift(id, number of set rows, target shown, extras)
   const lift = (id, sets, target, x = {}) => ({ id, name: L[id][0], pics: L[id][1], tip: L[id][2], sets, target, unit: 'Reps', ...x });
   const solo = (rest, l) => ({ rest, lifts: [l] });
@@ -118,8 +137,42 @@
     cooldown: [w('Full-body static stretch', 'Whatever felt tightest today gets the extra time')],
   };
 
+  // ---- Groundwork ----
+  const circuit = (...lifts) => lifts.map((l) => solo('60–90 sec, seated', l));
+  const bike = w('Recumbent bike or rower', 'Easy pace, 3 min, seated the whole time', pic('w-bike'));
+  const march = w('Seated marching', 'Alternating knee raises, 30 sec, controlled', pic('w-march'));
+  const sitStand = w('Slow sit-to-stand', '× 3, pausing a few seconds at each position', SE('w-sit'));
+  const easyCooldown = [
+    w('Slow breathing', 'Seated or lying, for a minute before moving again'),
+    w('Gentle range of motion', 'Stop at the first sense of resistance. No deep stretching.'),
+    w('Stand up slowly', 'In stages, with water ready'),
+  ];
+  const groundDay = (id, name, warmups, blocks) => ({ id, name, warmupTime: '5 min', warmups: [bike, ...warmups, sitStand], blocks, cooldownTime: '3–5 min', cooldown: easyCooldown });
+  const groundwork = {
+    id: 'groundwork', name: 'Groundwork', who: 'p2',
+    progress: [
+      ['Weeks 1–3', '2 × 12–15. Easy, effort 4–5 out of 10. All focus on control and pacing.'],
+      ['Weeks 4–6', '2–3 × 10–12. Effort 5–6. Add light dumbbells where the lift starts as bodyweight.'],
+      ['Weeks 7–9', '3 × 10–12. Effort 6–7. Add a third set, and more weight where form stays clean.'],
+      ['Weeks 10–12 and on', '3 × 8–12. Effort 7–8. The last couple of reps should feel challenging. Never lock out a joint or hold your breath.'],
+    ],
+    days: [
+      groundDay('day1', 'Day 1 · Squat & Press',
+        [march, w('Seated shoulder rolls + arm circles', 'Slow, well short of end range, 30 sec', pic('w-shoulder'))],
+        circuit(lift('leg-press', 2, '12–15'), lift('chest-press', 2, '12–15'), lift('glute-bridge', 2, '12–15'), lift('cable-row', 2, '12–15'), lift('dead-bug', 2, '8', { per: '/ side' }))),
+      groundDay('day2', 'Day 2 · Hinge & Pull',
+        [w('Cat-Cow', 'Hands and knees, slow and controlled, 6–8 reps', pic('w-cat', 'w-cow')), w('Seated hip circles', 'Small and controlled, 30 sec each direction', SE('w-hip'))],
+        circuit(lift('hip-hinge', 2, '10–12'), lift('lat-pulldown', 2, '12–15'), lift('step-up', 2, '6–8', { per: '/ leg' }), lift('seated-press', 2, '10–12'), lift('bird-dog', 2, '8', { per: '/ side' }))),
+      groundDay('day3', 'Day 3 · Full Body & Carry',
+        [march, w('Seated ankle circles', '30 sec each direction', pic('w-ankle'))],
+        circuit(lift('goblet-squat', 2, '10–12'), lift('supported-row', 2, '12–15'), lift('hip-thrust', 2, '10–12'), lift('incline-push-up', 2, '8–12'),
+          lift('suitcase-carry', 2, '20–30', { unit: 'Seconds', per: 'sec / side' }), lift('plank', 2, '15–20', { unit: 'Seconds', per: 'sec' }))),
+    ],
+  };
+
   window.PLANS = [
-    { id: '3day', name: '3-day', days: [squatDay(true), deadliftDay(true), pressDay(true)] },
-    { id: '4day', name: '4-day', days: [squatDay(false), deadliftDay(false), pressDay(false), hingeDay] },
+    { id: '3day', name: '3-day', who: 'p1', days: [squatDay(true), deadliftDay(true), pressDay(true)] },
+    { id: '4day', name: '4-day', who: 'p1', days: [squatDay(false), deadliftDay(false), pressDay(false), hingeDay] },
+    groundwork,
   ];
 })();
