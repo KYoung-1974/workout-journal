@@ -10,10 +10,15 @@ const store = {
   },
 };
 let entries = store.get('entries', {}); // id -> { data, sha, dirty }
-let draft = store.get('draft', null);   // the workout being filled in
+// Two people share the journal. p1 is the person who had it first, so workouts saved before there were two are theirs.
+const PEOPLE = ['p1', 'p2'];
+let person = PEOPLE.find((p) => p === store.get('person', null)) || null; // who this device is showing
+let names = store.get('names', { list: {}, sha: null, dirty: false });    // list: p1/p2 -> { name, at }, shared through the private log
+const mine = (key) => (person === 'p2' ? `${key}.p2` : key);              // each person has their own unfinished workout
+let draft = store.get(mine('draft'), null);   // the workout being filled in
 let settings = store.get('settings', { repo: 'KYoung-1974/workout-log', token: '' });
 const saveEntries = () => store.set('entries', entries);
-const saveDraft = () => store.set('draft', draft);
+const saveDraft = () => store.set(mine('draft'), draft);
 
 // ---------- small helpers ----------
 const $ = (id) => document.getElementById(id);
@@ -41,8 +46,25 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').className = ''; }, 4500);
 }
 
+// ---------- people ----------
+const nameOf = (p) => names.list[p]?.name || '';
+const plansFor = (p) => PLANS.filter((x) => x.who === p);
+const plansText = (p) => `${plansFor(p).map((x) => x.name).join(' and ')} plan${plansFor(p).length > 1 ? 's' : ''}`;
+const personOf = (d) => d.person || PLANS.find((p) => p.id === d.plan)?.who || 'p1';
+const saveNames = () => store.set('names', names);
+function setName(p, text) {
+  const name = text.trim().slice(0, 30);
+  if (!name || name === nameOf(p)) return;
+  names.list[p] = { name, at: new Date().toISOString() }; names.dirty = true; saveNames();
+}
+function choosePerson(p) {
+  person = p; store.set('person', p);
+  draft = store.get(mine('draft'), null); opened = null; expanded = {};
+  show('log');
+}
+
 // ---------- journal data ----------
-const live = () => Object.values(entries).map((e) => e.data).filter((d) => !d.deleted)
+const live = () => Object.values(entries).map((e) => e.data).filter((d) => !d.deleted && personOf(d) === (person || 'p1'))
   .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
 // Last time this lift was logged before the workout on screen, and the last weight used then.
@@ -59,7 +81,7 @@ function lastFor(liftId) {
 
 const newDraft = (plan, day, days = {}) => ({ entryId: null, date: localStamp(), dateEdited: false, plan, day, bodyWeight: '', notes: '', days });
 const dayKey = () => `${draft.plan}/${draft.day}`;
-const planOf = (id) => PLANS.find((p) => p.id === id) || PLANS[0];
+const planOf = (id) => { const own = plansFor(person || 'p1'); return own.find((p) => p.id === id) || own[0]; };
 const currentDay = () => { const p = planOf(draft.plan); return p.days.find((d) => d.id === draft.day) || p.days[0]; };
 const dayData = () => (draft.days[dayKey()] ||= { checks: {}, lifts: {} });
 const newSet = () => ({ w: '', r: '', done: false, edited: false });
@@ -73,13 +95,13 @@ const dayHasData = (d) => Object.values(d.checks).some(Boolean) || Object.values
 const draftHasData = () => !!(draft.bodyWeight || draft.notes.trim() || Object.values(draft.days).some(dayHasData));
 
 function startDraft() {
-  if (!draft) draft = newDraft(PLANS[0].id, PLANS[0].days[0].id);
+  if (!draft) { const p = planOf(); draft = newDraft(p.id, p.days[0].id); }
   // An untouched page left open from earlier should show the time now.
   if (!draft.entryId && !draft.dateEdited && !draftHasData()) draft.date = localStamp();
 }
 
 const allChecks = (day) => [
-  ...day.warmups.map((x) => ['warmup', x]), ['finisher', day.finisher], ...day.cooldown.map((x) => ['cooldown', x]),
+  ...day.warmups.map((x) => ['warmup', x]), ...(day.finisher ? [['finisher', day.finisher]] : []), ...day.cooldown.map((x) => ['cooldown', x]),
 ];
 const targetText = (l) => (l.target === 'AMRAP' ? 'as many as you can' : `${l.target}${l.per ? ' ' + l.per : ''}`);
 const planText = (l) => `${l.setsText || l.sets} × ${targetText(l)}`;
@@ -90,7 +112,7 @@ function buildEntry() {
   const now = new Date();
   return {
     id: draft.entryId || `${draft.date.replace(/[-:]/g, '').replace('T', '-')}-${Math.random().toString(36).slice(2, 7)}`,
-    date: draft.date, plan: draft.plan, planName: planOf(draft.plan).name, day: day.id, dayName: day.name,
+    person: old ? personOf(old) : person, date: draft.date, plan: draft.plan, planName: planOf(draft.plan).name, day: day.id, dayName: day.name,
     bodyWeight: toNum(draft.bodyWeight), notes: draft.notes.trim(),
     warmups: names('warmup'), finisher: names('finisher'), cooldown: names('cooldown'),
     lifts: day.blocks.flatMap((b) => b.lifts).map((l) => {
@@ -112,13 +134,13 @@ function editEntry(e) {
       note: l.note, sets: l.sets.map((s) => ({ w: s.w == null ? '' : String(s.w), r: s.r == null ? '' : String(s.r), done: true, edited: true })),
     }])),
   } };
-  if (!draft.entryId && draftHasData()) store.set('parked', draft); // keep today's unfinished workout
+  if (!draft.entryId && draftHasData()) store.set(mine('parked'), draft); // keep today's unfinished workout
   draft = { ...newDraft(e.plan, e.day, days), entryId: e.id, date: e.date, dateEdited: true, bodyWeight: e.bodyWeight == null ? '' : String(e.bodyWeight), notes: e.notes };
   saveDraft(); show('log');
 }
 function endEdit() {
-  draft = store.get('parked', null) || newDraft(draft.plan, draft.day);
-  store.set('parked', null); saveDraft();
+  draft = store.get(mine('parked'), null) || newDraft(draft.plan, draft.day);
+  store.set(mine('parked'), null); saveDraft();
 }
 
 function finish() {
@@ -166,6 +188,7 @@ async function pull() {
   let tree;
   try { tree = (await gh('/git/trees/HEAD?recursive=1')).tree; }
   catch (e) { if (e.status === 409) tree = []; else throw e; } // 409: repo has no files yet
+  await pullNames(tree.find((f) => f.type === 'blob' && f.path === 'people.json')?.sha || null);
   const wanted = tree.flatMap((f) => {
     const m = f.type === 'blob' && /^workouts\/([\w-]+)\.json$/.exec(f.path);
     return m && entries[m[1]]?.sha !== f.sha ? [{ id: m[1], sha: f.sha }] : [];
@@ -183,7 +206,30 @@ async function pull() {
   await Promise.all([next(), next(), next(), next()]);
   saveEntries();
 }
+// people.json holds the two names. The newest one typed for each person wins.
+async function pullNames(sha) {
+  if (!sha) { names.sha = null; names.dirty = Object.keys(names.list).length > 0; return saveNames(); }
+  if (sha === names.sha) return;
+  let theirs = {}; try { theirs = JSON.parse(await gh(`/git/blobs/${sha}`, { raw: true })) || {}; } catch (e) { if (e instanceof SyncError) throw e; }
+  names.dirty = false;
+  for (const p of PEOPLE) {
+    const a = names.list[p], b = theirs[p];
+    const ok = b && typeof b.name === 'string' && typeof b.at === 'string';
+    if (ok && (!a || b.at >= a.at)) names.list[p] = { name: b.name.slice(0, 30), at: b.at };
+    else if (a) names.dirty = true;
+  }
+  names.sha = sha; saveNames();
+}
+async function pushNames() {
+  if (!names.dirty) return;
+  const sent = JSON.stringify(names.list);
+  const r = await gh('/contents/people.json', { method: 'PUT', body: { message: 'Update names', content: toB64(sent + '\n'), ...(names.sha ? { sha: names.sha } : {}) } });
+  names.sha = r.content.sha;
+  if (JSON.stringify(names.list) === sent) names.dirty = false;
+  saveNames();
+}
 async function push() {
+  await pushNames();
   for (const id of Object.keys(entries)) {
     const e = entries[id];
     if (!e.dirty) continue;
@@ -216,6 +262,7 @@ function sync() {
     syncing = null; paintSync();
     if (view === 'history') render();
     else if (view === 'log') refreshLast.forEach((f) => f());
+    else if (view === 'who' && ![...document.querySelectorAll('#main input')].some((x) => x.value || x === document.activeElement)) render();
   })();
   return syncing;
 }
@@ -225,16 +272,32 @@ function paintSync() {
   if (!settings.token) { kind = 'warn'; text = 'Saved on this device only. Tap to connect GitHub.'; }
   else if (waiting && !syncing) text = `${waiting} workout${waiting > 1 ? 's' : ''} waiting to sync. ${text}`;
   $('sync').className = `sync ${kind}`; $('sync').textContent = text;
+  $('who').textContent = !person || view === 'who' ? '' : nameOf(person) ? `${nameOf(person)} ⇄` : 'Switch person';
+  $('who').setAttribute('aria-label', 'Switch person');
 }
 
 // ---------- screens ----------
-let view = 'log', opened = null, expanded = {}, refreshLast = [];
-function show(v) { view = v; render(); scrollTo(0, 0); }
+let view = person ? 'log' : 'who', opened = null, expanded = {}, refreshLast = [];
+function show(v) { view = !person && v !== 'settings' ? 'who' : v; render(); scrollTo(0, 0); }
 function render() {
   document.querySelectorAll('nav button').forEach((b) => (b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   refreshLast = [];
-  $('main').replaceChildren(...{ log: logView, history: historyView, settings: settingsView }[view]());
+  $('main').replaceChildren(...{ log: logView, history: historyView, settings: settingsView, who: whoView }[view]());
   paintSync();
+}
+
+function whoView() {
+  return [h('h1', {}, 'Who’s working out?'),
+    h('p', { class: 'muted' }, 'This device remembers your choice. You each see only your own plans, weights and history.'),
+    ...PEOPLE.map((p) => {
+      const name = nameOf(p);
+      const input = name ? null : h('input', { maxlength: 30, autocomplete: 'off', 'aria-label': `Name for ${plansText(p)}` });
+      return h('section', { class: 'card person' }, h('b', {}, name || plansText(p)), name ? h('div', { class: 'muted' }, plansText(p)) : null,
+        input && h('label', { class: 'f' }, 'Your name', input),
+        h('button', { type: 'button', class: 'btn main', onclick() { if (input) setName(p, input.value); choosePerson(p); sync(); } }, name ? `I’m ${name}` : 'This is me'));
+    }),
+    PEOPLE.every(nameOf) ? null : h('p', { class: 'muted' }, 'Names are kept on your devices and in your private log, not on this public page. Already typed it on another device? Leave it blank and it will appear after this device connects.'),
+  ].filter(Boolean);
 }
 
 function checkRow(kind, x) {
@@ -301,7 +364,7 @@ function liftCard(l, label, block) {
   refresh();
 
   const body = h('div', { class: 'body' },
-    h('div', { class: 'poses' }, l.pics.map((src, i) => h('figure', {}, h('img', { src, alt: '' }), h('figcaption', {}, ['Start', 'End'][i])))),
+    h('div', { class: 'poses' }, l.pics.map((src, i) => h('figure', {}, h('img', { src, alt: '' }), l.pics.length > 1 ? h('figcaption', {}, ['Start', 'End'][i]) : null))),
     h('p', { class: 'muted' }, l.tip),
     h('div', { class: 'set labels', 'aria-hidden': 'true' }, h('span', {}, 'Set'), h('span', {}, 'Weight (lb)'), h('span', {}, l.unit), h('span')),
     rows,
@@ -331,16 +394,17 @@ function logView() {
       h('label', { class: 'f' }, 'Date', dateIn), h('label', { class: 'f' }, 'Time', timeIn),
       h('label', { class: 'f' }, 'Body weight (lb)', h('input', { inputmode: 'decimal', autocomplete: 'off', placeholder: lastBw ? `Last: ${lastBw.bodyWeight}` : '', value: draft.bodyWeight,
         oninput(ev) { ev.target.value = draft.bodyWeight = cleanNum(ev.target.value); saveDraft(); } }))),
-    editing ? h('p', { class: 'muted' }, `${plan.name} · ${day.name}`) : h('div', { class: 'seg', role: 'group', 'aria-label': 'Plan' }, PLANS.map((p) =>
+    editing ? h('p', { class: 'muted' }, `${plan.name} · ${day.name}`) : plansFor(plan.who).length < 2 ? h('h2', {}, `${plan.name} plan`) : h('div', { class: 'seg', role: 'group', 'aria-label': 'Plan' }, plansFor(plan.who).map((p) =>
       h('button', { type: 'button', 'aria-pressed': String(p.id === plan.id), onclick() { draft.plan = p.id; if (!p.days.some((d) => d.id === draft.day)) draft.day = p.days[0].id; saveDraft(); render(); } }, `${p.name} plan`))),
     editing ? null : h('select', { 'aria-label': 'Workout', onchange(ev) { draft.day = ev.target.value; saveDraft(); render(); } },
       day && plan.days.map((d) => h('option', { value: d.id, selected: d.id === day.id }, d.name))),
+    plan.progress ? h('details', { class: 'card prog' }, h('summary', {}, 'How it builds week by week'), h('div', {}, plan.progress.map(([t, x]) => [h('b', {}, t), h('div', { class: 'muted' }, x)]).flat())) : null,
     h('h2', { id: 'warmups' }), h('div', { class: 'card' }, day.warmups.map((x) => checkRow('warmup', x))),
     h('h2', {}, 'Lifts'),
     ...day.blocks.map((b, i) => h('section', { class: `card group${b.title ? ' pair' : ''}` },
       h('div', { class: 'head' }, b.title || '', h('span', {}, `Rest ${b.rest}`)),
       h('div', { class: 'lifts' }, b.lifts.map((l, j) => liftCard(l, b.title ? `${i + 1}${'AB'[j]}` : String(i + 1), i))))),
-    h('h2', {}, 'Finisher'), h('div', { class: 'card' }, checkRow('finisher', day.finisher)),
+    ...(day.finisher ? [h('h2', {}, 'Finisher'), h('div', { class: 'card' }, checkRow('finisher', day.finisher))] : []),
     h('h2', {}, `Cool-down · ${day.cooldownTime}`), h('div', { class: 'card' }, day.cooldown.map((x) => checkRow('cooldown', x))),
     h('h2', {}, 'Workout notes'),
     h('textarea', { rows: 3, 'aria-label': 'Workout notes', placeholder: 'How it went', value: draft.notes, oninput(ev) { draft.notes = ev.target.value; saveDraft(); } }),
@@ -354,7 +418,7 @@ function logView() {
 function historyView() {
   const list = live();
   if (!list.length) return [h('h1', {}, 'History'), h('p', { class: 'muted' }, 'No workouts saved yet.')];
-  const setText = (s, unit) => `${s.w == null ? '' : `${s.w} lb × `}${s.r == null ? '?' : s.r}${unit === 'Meters' ? ' m' : s.w == null ? ' reps' : ''}`;
+  const setText = (s, unit) => `${s.w == null ? '' : `${s.w} lb × `}${s.r == null ? '?' : s.r}${unit === 'Meters' ? ' m' : unit === 'Seconds' ? ' sec' : s.w == null ? ' reps' : ''}`;
   return [h('h1', {}, 'History'), ...list.map((e) => {
     let armed = false;
     return h('details', { class: 'card', open: e.id === opened },
@@ -363,7 +427,7 @@ function historyView() {
         e.bodyWeight != null ? h('p', {}, `Body weight: ${e.bodyWeight} lb`) : null,
         h('p', { class: 'muted' }, `Warmups: ${e.warmups?.length ? e.warmups.join(', ') : 'none checked'}`),
         e.lifts.map((l) => [h('b', {}, l.name), l.sets.length ? h('div', {}, l.sets.map((s) => setText(s, l.unit)).join(', ')) : null, l.note ? h('div', { class: 'note' }, l.note) : null]).flat(),
-        h('p', { class: 'muted' }, `Finisher: ${e.finisher?.length ? 'done' : 'not checked'} · Cool-down: ${e.cooldown?.length ? e.cooldown.join(', ') : 'none checked'}`),
+        h('p', { class: 'muted' }, `${personOf(e) === 'p2' ? '' : `Finisher: ${e.finisher?.length ? 'done' : 'not checked'} · `}Cool-down: ${e.cooldown?.length ? e.cooldown.join(', ') : 'none checked'}`),
         e.notes ? [h('b', {}, 'Notes'), h('div', { class: 'note' }, e.notes)] : null,
         h('button', { type: 'button', class: 'btn', onclick: () => editEntry(e) }, 'Edit'),
         h('button', { type: 'button', class: 'btn danger', onclick(ev) {
@@ -382,6 +446,7 @@ function settingsView() {
   const repo = h('input', { value: settings.repo, autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false' });
   const token = h('input', { type: 'password', autocomplete: 'off', placeholder: settings.token ? 'Saved. Paste a new one to replace it.' : 'github_pat_…' });
   const msg = h('p', { role: 'status' });
+  const nameFields = PEOPLE.map((p) => h('label', { class: 'f' }, plansText(p), h('input', { maxlength: 30, autocomplete: 'off', value: nameOf(p) })));
   const connect = h('button', { type: 'button', class: 'btn main', async onclick() {
     const before = { ...settings };
     const next = { repo: repo.value.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/*$/, ''), token: token.value.trim() || settings.token };
@@ -399,7 +464,7 @@ function settingsView() {
     connect.disabled = false;
   } }, 'Connect');
   return [h('h1', {}, 'Settings'),
-    h('p', {}, settings.token ? 'This device is connected to your private log on GitHub.' : 'Connect this device to your private log on GitHub, so your phone and tablet share it. Do this once on each device.'),
+    h('p', {}, settings.token ? 'This device is connected to your private log on GitHub.' : 'Connect this device to your private log on GitHub, so your devices share it. Do this once on each device.'),
     h('ol', { class: 'steps' },
       h('li', {}, 'Open ', link('https://github.com/settings/personal-access-tokens/new', 'GitHub’s new token page'), '. Name it “Workout phone” or “Workout tablet” and pick how long it lasts.'),
       h('li', {}, 'Under Repository access, choose “Only select repositories” and pick workout-log.'),
@@ -409,12 +474,15 @@ function settingsView() {
     h('p', { class: 'muted' }, 'The token stays on this device. Don’t share it.'),
     h('label', { class: 'f' }, 'Private log repo', repo), msg, connect,
     settings.token ? h('button', { type: 'button', class: 'btn', onclick: () => sync() }, 'Sync now') : null,
+    h('h2', {}, 'Names'), ...nameFields,
+    h('button', { type: 'button', class: 'btn', onclick() { PEOPLE.forEach((p, i) => setName(p, nameFields[i].querySelector('input').value)); paintSync(); toast('Names saved.'); sync(); } }, 'Save names'),
     settings.token ? h('button', { type: 'button', class: 'btn danger', onclick() { settings.token = ''; store.set('settings', settings); render(); } }, 'Disconnect this device') : null,
   ].filter(Boolean);
 }
 
 // ---------- start ----------
 document.querySelector('nav').addEventListener('click', (e) => { const v = e.target.dataset.view; if (v) show(v); });
+$('who').addEventListener('click', () => show('who'));
 $('sync').addEventListener('click', () => (settings.token ? sync() : show('settings')));
 addEventListener('online', () => sync());
 addEventListener('storage', (e) => { if (e.key === 'wj.entries') { entries = store.get('entries', {}); paintSync(); } }); // open in two windows

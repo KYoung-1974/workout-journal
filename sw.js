@@ -1,7 +1,9 @@
 // Keeps the page working with no signal. Bump VERSION whenever any file changes.
-const VERSION = 'wj-1';
+const VERSION = 'wj-2';
 const PICS = 'sq lu hi bp dip ohp ra pu row kb fp c gb ls scap'.split(' ').flatMap((k) => [`${k}-s`, `${k}-f`])
   .concat('pp-s wgs door-s couch-s quad-s hip-s ham-s lat-s tri-s circ-s circ-hip cat cow hs-b tr-a tr-b'.split(' '))
+  .concat('lp cp gb cr db hh pd su sp bd gs sr ht ip sit hip'.split(' ').flatMap((k) => [`w-${k}-s`, `w-${k}-f`]))
+  .concat('w-bike w-march w-shoulder w-cat w-cow w-ankle w-sc w-pl'.split(' '))
   .map((k) => `img/${k}.webp`);
 const FILES = ['./', 'style.css', 'plan.js', 'app.js', 'manifest.webmanifest', 'icons/192.png', 'icons/512.png', 'img/hs-a.svg', ...PICS];
 
